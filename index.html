@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>부의안건 관리</title>
+  <title>이사회 관리 시스템</title>
   <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f8fafc; color: #1e293b; font-size: 14px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; background: #f8fafc; color: #1e293b; font-size: 14px; }
     ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: #f1f5f9; } ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
     textarea { resize: vertical; }
   </style>
@@ -20,6 +20,7 @@
 const { useState, useEffect, useRef } = React;
 
 const STORAGE_KEY = "board_pack_data_v1";
+const BOARD_DATE_KEY = "board_pack_board_date_v1";
 const TODAY = new Date().toISOString().slice(0, 10);
 
 // ── 색상 팔레트 ──────────────────────────────────────────────
@@ -43,60 +44,115 @@ const STATUS_MAP = {
 };
 
 // ── 유틸 ────────────────────────────────────────────────────
-function loadData() {
+function loadAgendas() {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch { return []; }
 }
-function saveData(arr) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
-}
-function hasNumber(str) {
-  return /\d/.test(str || "");
-}
+function saveAgendas(arr) { localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); }
+function loadBoardDate() { return localStorage.getItem(BOARD_DATE_KEY) || ""; }
+function saveBoardDate(d) { localStorage.setItem(BOARD_DATE_KEY, d); }
+
+function hasNumber(str) { return /\d/.test(str || ""); }
 function emptyAgenda() {
   return {
-    id: Date.now(),
-    createdAt: TODAY,
-    status: "초안",
-    title: "",
-    basis: "",
-    background: "",
-    resolution: "",
-    attachments: "",
-    department: "",
+    id: Date.now(), createdAt: TODAY, status: "초안",
+    title: "", basis: "", background: "", resolution: "", attachments: "", department: "",
     numberSources: [{ number: "", source: "" }],
-    basisVerified: false,
-    basisVerifiedDate: "",
-    basisVersion: "",
+    basisVerified: false, basisVerifiedDate: "", basisVersion: "",
     checklist: { agendaDoc: false, basisDoc: false, contract: false, report: false },
   };
 }
 
-// ── 서브 컴포넌트 ─────────────────────────────────────────────
+// D-day 계산
+function calcDday(boardDate, offsetDays) {
+  if (!boardDate) return null;
+  const d = new Date(boardDate);
+  d.setDate(d.getDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+function dDayLabel(boardDate, targetDate) {
+  if (!boardDate || !targetDate) return "";
+  const diff = Math.round((new Date(targetDate) - new Date(boardDate)) / 86400000);
+  if (diff === 0) return "D-DAY";
+  if (diff < 0) return `D${diff}`;
+  return `D+${diff}`;
+}
+function formatDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const days = ["일","월","화","수","목","금","토"];
+  return `${d.getMonth()+1}/${d.getDate()} (${days[d.getDay()]})`;
+}
+
+// 이사회 준비 이벤트 (boardDate 기준 상대 일수)
+function buildEvents(boardDate) {
+  return [
+    {
+      offset: -28, color: "#6366f1", tag: "D-28",
+      title: "부의안건 요청",
+      tasks: ["각 부서 부의안건 요청 (한달 전)", "대표이사 요약본(한/영) → D-23까지 제출", "부의안건 자료 제출 → D-13까지"],
+    },
+    {
+      offset: -23, color: "#6366f1", tag: "D-23",
+      title: "부의안건 요약본",
+      tasks: ["부의안건 요약본 작성", "보고 및 확정 받기"],
+    },
+    {
+      offset: -21, color: "#6366f1", tag: "D-21~14",
+      title: "재무자료 작성",
+      tasks: ["이사회 재무자료 엑셀 파일(수식) 작성"],
+      rangeEnd: -14,
+    },
+    {
+      offset: -13, color: "#8b5cf6", tag: "D-13",
+      title: "부의안건 리마인드",
+      tasks: ["부의안건 제출 리마인드 발송", "대상: 운지, 인재, 컴플, 리스크, 감사, 감사팀", "부의안건 취합 완료"],
+    },
+    {
+      offset: -9, color: "#f59e0b", tag: "D-9~7",
+      title: "소집통지서 작성",
+      tasks: ["소집통지서 작성", "프린트 → 최종 수정 → 시나리오 작성", "웹메일 송부 (차장님 확인)"],
+      rangeEnd: -7,
+    },
+    {
+      offset: -7, color: "#f59e0b", tag: "D-7",
+      title: "이사회개최의건 품의",
+      tasks: ["결재라인·날짜·시간 정확하게 품의서 작성", "부의안건 한글본 포함 (감사용)"],
+    },
+    {
+      offset: -6, color: "#ef4444", tag: "D-6",
+      title: "소집통지 발송",
+      tasks: ["시나리오 영문 + 한글 부의안건 첨부 웹메일 송부 (의장/임시의장용)", "Teams 미팅 예약 → 링크·ID·PW 함께 첨부"],
+    },
+    {
+      offset: -1, color: "#ef4444", tag: "D-1",
+      title: "자료 제본 및 인쇄",
+      tasks: ["참석자 영/한문 자료 제본", "감사/준법감시인은 민감정보 검열 후 제본", "의사록 단면 프린트"],
+    },
+    {
+      offset: 0, color: "#dc2626", tag: "D-DAY",
+      title: "📋 이사회 당일",
+      tasks: ["30분 전: 펜, 의장봉, 영문(감사용) 자료 컴퓨터 화면 띄우기", "녹음기 + 영상 촬영용 핸드폰 준비"],
+      subtitle: "이사회 이후",
+      afterTasks: ["녹음본·영상본 → 외장하드 → 건우주임님 전달", "한글 의사록 스캔 → 저장", "영문·한글 원본 파일 → 이사회 초록색 파일철 보관"],
+    },
+  ].map(ev => ({
+    ...ev,
+    date: boardDate ? calcDday(boardDate, ev.offset) : null,
+    dateEnd: (ev.rangeEnd !== undefined && boardDate) ? calcDday(boardDate, ev.rangeEnd) : null,
+  }));
+}
+
+// ── 공용 컴포넌트 ─────────────────────────────────────────────
 function Badge({ status }) {
   const s = STATUS_MAP[status] || STATUS_MAP["초안"];
-  return (
-    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20, background: s.bg, color: s.color, border: `1px solid ${s.border}` }}>
-      {status}
-    </span>
-  );
+  return <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20, background: s.bg, color: s.color, border: `1px solid ${s.border}` }}>{status}</span>;
 }
-
 function VerifyBadge() {
-  return (
-    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20, background: "#fef2f2", color: C.danger, border: "1px solid #fecaca" }}>
-      🔴 근거조항 미검증
-    </span>
-  );
+  return <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20, background: "#fef2f2", color: C.danger, border: "1px solid #fecaca" }}>🔴 근거조항 미검증</span>;
 }
-
 function CheckMark({ checked }) {
-  return (
-    <span style={{ fontSize: 13, color: checked ? C.success : C.muted }}>
-      {checked ? "✔" : "○"}
-    </span>
-  );
+  return <span style={{ fontSize: 13, color: checked ? C.success : C.muted }}>{checked ? "✔" : "○"}</span>;
 }
-
 function Toast({ msg, onClose }) {
   useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, []);
   return (
@@ -105,16 +161,22 @@ function Toast({ msg, onClose }) {
     </div>
   );
 }
+function Btn({ children, onClick, color = C.primary, outline }) {
+  return (
+    <button onClick={onClick} style={{ padding: "6px 14px", borderRadius: 6, fontWeight: 600, fontSize: 13, cursor: "pointer", border: `1.5px solid ${color}`, background: outline ? "transparent" : color, color: outline ? color : "#fff", transition: "opacity .15s" }}
+      onMouseOver={e => e.currentTarget.style.opacity = ".85"}
+      onMouseOut={e => e.currentTarget.style.opacity = "1"}
+    >{children}</button>
+  );
+}
 
-// ── AgendaCard ────────────────────────────────────────────────
+// ── 부의안건 카드 ─────────────────────────────────────────────
 function AgendaCard({ item, onEdit, onDelete, onStatusChange }) {
   const [open, setOpen] = useState(false);
   const cl = item.checklist;
   const checked = [cl.agendaDoc, cl.basisDoc, cl.contract, cl.report].filter(Boolean).length;
-
   return (
     <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, marginBottom: 12, overflow: "hidden", boxShadow: "0 1px 4px rgba(0,0,0,.05)" }}>
-      {/* 헤더 */}
       <div style={{ padding: "14px 16px", cursor: "pointer" }} onClick={() => setOpen(!open)}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
           <Badge status={item.status} />
@@ -124,44 +186,36 @@ function AgendaCard({ item, onEdit, onDelete, onStatusChange }) {
         <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{item.title || "(안건명 없음)"}</div>
         <div style={{ display: "flex", gap: 16, fontSize: 12, color: C.sub }}>
           <span>📌 {item.department || "-"}</span>
-          <span>📋 첨부 {checked}/4</span>
+          <span>📎 첨부 {checked}/4</span>
           <span>⚖️ {item.basis || "-"}</span>
         </div>
       </div>
-
-      {/* 상세 */}
       {open && (
         <div style={{ borderTop: `1px solid ${C.border}`, padding: "14px 16px", background: "#fafbfc" }}>
-          <Row label="배경" value={item.background} />
-          <Row label="결의/보고사항" value={item.resolution} />
-          <Row label="첨부목록" value={item.attachments} />
-
+          <DetailRow label="배경" value={item.background} />
+          <DetailRow label="결의/보고사항" value={item.resolution} />
+          <DetailRow label="첨부목록" value={item.attachments} />
           {item.numberSources.filter(ns => ns.number).length > 0 && (
             <div style={{ marginBottom: 10 }}>
               <div style={{ fontSize: 12, color: C.muted, marginBottom: 4, fontWeight: 600 }}>숫자 출처</div>
               {item.numberSources.filter(ns => ns.number).map((ns, i) => (
                 <div key={i} style={{ fontSize: 13, color: C.sub, marginBottom: 2 }}>
                   <span style={{ fontWeight: 600 }}>{ns.number}</span>
-                  <span style={{ color: C.muted }}> → </span>
-                  {ns.source}
+                  <span style={{ color: C.muted }}> → </span>{ns.source}
                 </div>
               ))}
             </div>
           )}
-
-          {/* 근거조항 검증 */}
           <div style={{ marginBottom: 10 }}>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 4, fontWeight: 600 }}>근거조항 검증</div>
             <div style={{ fontSize: 13, color: item.basisVerified ? C.success : C.danger }}>
               {item.basisVerified ? `✔ 확인완료 (${item.basisVerifiedDate}) · ${item.basisVersion}` : "⚠ 미검증 — 최신 상법/사규 기준 확인 필요"}
             </div>
           </div>
-
-          {/* 첨부 체크리스트 */}
           <div style={{ marginBottom: 10 }}>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 4, fontWeight: 600 }}>첨부 체크리스트</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
-              {[["agendaDoc","안건별 첨부"], ["basisDoc","근거자료"], ["contract","계약서"], ["report","보고서"]].map(([k,l]) => (
+              {[["agendaDoc","안건별 첨부"],["basisDoc","근거자료"],["contract","계약서"],["report","보고서"]].map(([k,l]) => (
                 <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
                   <CheckMark checked={item.checklist[k]} />
                   <span style={{ color: item.checklist[k] ? C.text : C.muted }}>{l}</span>
@@ -169,13 +223,10 @@ function AgendaCard({ item, onEdit, onDelete, onStatusChange }) {
               ))}
             </div>
           </div>
-
-          {/* 액션 버튼 */}
           <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
             <Btn onClick={() => onEdit(item)} color={C.primary}>수정</Btn>
             {item.status !== "완료" && (
-              <Btn onClick={() => onStatusChange(item.id, item.status === "초안" ? "검토중" : "완료")}
-                color={C.success}>
+              <Btn onClick={() => onStatusChange(item.id, item.status === "초안" ? "검토중" : "완료")} color={C.success}>
                 {item.status === "초안" ? "검토중으로" : "완료 처리"}
               </Btn>
             )}
@@ -190,7 +241,7 @@ function AgendaCard({ item, onEdit, onDelete, onStatusChange }) {
   );
 }
 
-function Row({ label, value }) {
+function DetailRow({ label, value }) {
   if (!value) return null;
   return (
     <div style={{ marginBottom: 8 }}>
@@ -200,76 +251,49 @@ function Row({ label, value }) {
   );
 }
 
-function Btn({ children, onClick, color = C.primary, outline }) {
+function Field({ label, hint, hintColor, children }) {
   return (
-    <button onClick={onClick} style={{
-      padding: "6px 14px", borderRadius: 6, fontWeight: 600, fontSize: 13, cursor: "pointer",
-      border: `1.5px solid ${color}`,
-      background: outline ? "transparent" : color,
-      color: outline ? color : "#fff",
-      transition: "opacity .15s",
-    }}
-    onMouseOver={e => e.currentTarget.style.opacity = ".85"}
-    onMouseOut={e => e.currentTarget.style.opacity = "1"}
-    >{children}</button>
+    <div style={{ marginBottom: 18 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+        <label style={{ fontSize: 12, fontWeight: 700, color: C.sub }}>{label}</label>
+        {hint && <span style={{ fontSize: 11, color: hintColor || C.muted }}>{hint}</span>}
+      </div>
+      {children}
+    </div>
   );
 }
 
-// ── AgendaForm ────────────────────────────────────────────────
+// ── 부의안건 폼 ───────────────────────────────────────────────
 function AgendaForm({ initial, onSave, onCancel, setToast }) {
   const [form, setForm] = useState(initial || emptyAgenda());
   const firstRef = useRef(null);
-
   useEffect(() => { firstRef.current && firstRef.current.focus(); }, []);
 
-  function set(field, val) {
-    setForm(f => ({ ...f, [field]: val }));
-  }
-  function setCl(field, val) {
-    setForm(f => ({ ...f, checklist: { ...f.checklist, [field]: val } }));
-  }
+  function set(field, val) { setForm(f => ({ ...f, [field]: val })); }
+  function setCl(field, val) { setForm(f => ({ ...f, checklist: { ...f.checklist, [field]: val } })); }
   function setNS(i, field, val) {
-    setForm(f => {
-      const ns = [...f.numberSources];
-      ns[i] = { ...ns[i], [field]: val };
-      return { ...f, numberSources: ns };
-    });
+    setForm(f => { const ns = [...f.numberSources]; ns[i] = { ...ns[i], [field]: val }; return { ...f, numberSources: ns }; });
   }
-  function addNS() {
-    setForm(f => ({ ...f, numberSources: [...f.numberSources, { number: "", source: "" }] }));
-  }
-  function removeNS(i) {
-    setForm(f => ({ ...f, numberSources: f.numberSources.filter((_, idx) => idx !== i) }));
-  }
+  function addNS() { setForm(f => ({ ...f, numberSources: [...f.numberSources, { number: "", source: "" }] })); }
+  function removeNS(i) { setForm(f => ({ ...f, numberSources: f.numberSources.filter((_, idx) => idx !== i) })); }
 
   function handleSave() {
     if (!form.title.trim()) { setToast("안건명을 입력해주세요."); return; }
     if (!form.basis.trim()) { setToast("근거조항을 입력해주세요."); return; }
     if (!form.department.trim()) { setToast("담당부서를 입력해주세요."); return; }
-
-    // 핵심 룰: 숫자 있으면 출처 필수
     if (hasNumber(form.resolution)) {
       const filled = form.numberSources.filter(ns => ns.number.trim() && ns.source.trim());
-      if (filled.length === 0) {
-        setToast("결의/보고사항에 숫자가 있습니다. 숫자 출처를 1개 이상 입력해주세요.");
-        return;
-      }
+      if (filled.length === 0) { setToast("결의/보고사항에 숫자가 있습니다. 숫자 출처를 1개 이상 입력해주세요."); return; }
     }
-
     onSave(form);
   }
 
-  const labelStyle = { fontSize: 12, fontWeight: 700, color: C.sub, marginBottom: 4, display: "block" };
-  const inputStyle = { width: "100%", padding: "8px 10px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 13, outline: "none", background: "#fff" };
-  const taStyle = { ...inputStyle, minHeight: 80, lineHeight: 1.6 };
-  const sectionStyle = { marginBottom: 18 };
+  const inp = { width: "100%", padding: "8px 10px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 13, outline: "none", background: "#fff" };
+  const ta = { ...inp, minHeight: 80, lineHeight: 1.6 };
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "flex-start", justifyContent: "flex-end" }}>
-      {/* 오버레이 */}
       <div onClick={onCancel} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.35)" }} />
-
-      {/* 패널 */}
       <div style={{ position: "relative", width: "min(520px, 100vw)", height: "100vh", background: C.card, overflowY: "auto", padding: 24, boxShadow: "-4px 0 24px rgba(0,0,0,.12)" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <div style={{ fontWeight: 800, fontSize: 16 }}>{initial ? "안건 수정" : "안건 등록"}</div>
@@ -277,54 +301,36 @@ function AgendaForm({ initial, onSave, onCancel, setToast }) {
         </div>
 
         {/* 상태 */}
-        <div style={sectionStyle}>
-          <label style={labelStyle}>상태</label>
+        <div style={{ marginBottom: 18 }}>
+          <label style={{ fontSize: 12, fontWeight: 700, color: C.sub, display: "block", marginBottom: 4 }}>상태</label>
           <div style={{ display: "flex", gap: 8 }}>
-            {["초안", "검토중", "완료"].map(s => (
-              <button key={s} onClick={() => set("status", s)} style={{
-                padding: "5px 14px", borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: "pointer",
-                border: `1.5px solid ${form.status === s ? STATUS_MAP[s].color : C.border}`,
-                background: form.status === s ? STATUS_MAP[s].bg : "transparent",
-                color: form.status === s ? STATUS_MAP[s].color : C.muted,
-              }}>{s}</button>
-            ))}
+            {["초안","검토중","완료"].map(s => {
+              const st = STATUS_MAP[s];
+              return (
+                <button key={s} onClick={() => set("status", s)} style={{ padding: "5px 14px", borderRadius: 20, fontSize: 12, fontWeight: 700, cursor: "pointer", border: `1.5px solid ${form.status === s ? st.color : C.border}`, background: form.status === s ? st.bg : "transparent", color: form.status === s ? st.color : C.muted }}>
+                  {s}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* 기본 6개 필드 */}
-        <Field label="안건명 *" style={sectionStyle}>
-          <input ref={firstRef} style={inputStyle} value={form.title} onChange={e => set("title", e.target.value)} placeholder="예) 2026년도 1분기 자금 집행 승인의 건" />
+        <Field label="안건명 *"><input ref={firstRef} style={inp} value={form.title} onChange={e => set("title", e.target.value)} placeholder="예) 2026년도 1분기 자금 집행 승인의 건" /></Field>
+        <Field label="근거조항 *" hint="예: 상법 제393조, 사규 제12조"><input style={inp} value={form.basis} onChange={e => set("basis", e.target.value)} placeholder="상법 / 사규 조항 입력" /></Field>
+        <Field label="담당부서 *"><input style={inp} value={form.department} onChange={e => set("department", e.target.value)} placeholder="예) 기획팀" /></Field>
+        <Field label="배경"><textarea style={ta} value={form.background} onChange={e => set("background", e.target.value)} placeholder="안건 제출 배경 및 경위" /></Field>
+        <Field label="결의/보고사항" hint={hasNumber(form.resolution) ? "⚠ 숫자 포함 — 아래 출처 입력 필수" : ""} hintColor={C.warning}>
+          <textarea style={ta} value={form.resolution} onChange={e => set("resolution", e.target.value)} placeholder="결의 또는 보고 내용" />
         </Field>
+        <Field label="첨부목록"><textarea style={{ ...ta, minHeight: 60 }} value={form.attachments} onChange={e => set("attachments", e.target.value)} placeholder="예) 계약서 1부, 사업계획서 1부" /></Field>
 
-        <Field label="근거조항 *" style={sectionStyle} hint="예: 상법 제393조, 사규 제12조">
-          <input style={inputStyle} value={form.basis} onChange={e => set("basis", e.target.value)} placeholder="상법 / 사규 조항 입력" />
-        </Field>
-
-        <Field label="담당부서 *" style={sectionStyle}>
-          <input style={inputStyle} value={form.department} onChange={e => set("department", e.target.value)} placeholder="예) 기획팀" />
-        </Field>
-
-        <Field label="배경" style={sectionStyle}>
-          <textarea style={taStyle} value={form.background} onChange={e => set("background", e.target.value)} placeholder="안건 제출 배경 및 경위" />
-        </Field>
-
-        <Field label="결의/보고사항" style={sectionStyle} hint={hasNumber(form.resolution) ? "⚠ 숫자 포함 — 아래 출처 입력 필수" : ""} hintColor={C.warning}>
-          <textarea style={taStyle} value={form.resolution} onChange={e => set("resolution", e.target.value)} placeholder="결의 또는 보고 내용을 입력하세요" />
-        </Field>
-
-        <Field label="첨부목록" style={sectionStyle}>
-          <textarea style={{ ...taStyle, minHeight: 60 }} value={form.attachments} onChange={e => set("attachments", e.target.value)} placeholder="예) 계약서 1부, 사업계획서 1부" />
-        </Field>
-
-        {/* 숫자 출처 섹션 */}
-        <div style={{ ...sectionStyle, background: "#fffbeb", border: `1px solid #fde68a`, borderRadius: 8, padding: 14 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: "#92400e" }}>
-            📌 숫자 출처 (숫자가 포함된 경우 필수)
-          </div>
+        {/* 숫자 출처 */}
+        <div style={{ marginBottom: 18, background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 8, padding: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: "#92400e" }}>📌 숫자 출처 (숫자 포함 시 필수)</div>
           {form.numberSources.map((ns, i) => (
             <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "center" }}>
-              <input style={{ ...inputStyle, flex: "0 0 130px" }} value={ns.number} onChange={e => setNS(i, "number", e.target.value)} placeholder="숫자 (예: 5억원)" />
-              <input style={{ ...inputStyle, flex: 1 }} value={ns.source} onChange={e => setNS(i, "source", e.target.value)} placeholder="출처 (예: 2025 사업계획서 p.12)" />
+              <input style={{ ...inp, flex: "0 0 130px" }} value={ns.number} onChange={e => setNS(i, "number", e.target.value)} placeholder="숫자 (예: 5억원)" />
+              <input style={{ ...inp, flex: 1 }} value={ns.source} onChange={e => setNS(i, "source", e.target.value)} placeholder="출처 (예: 2025 사업계획서 p.12)" />
               {form.numberSources.length > 1 && (
                 <button onClick={() => removeNS(i)} style={{ background: "none", border: "none", color: C.danger, cursor: "pointer", fontSize: 16, flexShrink: 0 }}>✕</button>
               )}
@@ -334,10 +340,8 @@ function AgendaForm({ initial, onSave, onCancel, setToast }) {
         </div>
 
         {/* 근거조항 검증 */}
-        <div style={{ ...sectionStyle, background: "#f0fdf4", border: `1px solid #bbf7d0`, borderRadius: 8, padding: 14 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: "#166534" }}>
-            ⚖️ 근거조항 최신성 검증
-          </div>
+        <div style={{ marginBottom: 18, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: "#166534" }}>⚖️ 근거조항 최신성 검증</div>
           <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 12 }}>
             <input type="checkbox" checked={form.basisVerified} onChange={e => set("basisVerified", e.target.checked)} style={{ width: 16, height: 16, cursor: "pointer" }} />
             <span style={{ fontSize: 13, fontWeight: 600 }}>최신 상법/사규 기준으로 확인 완료</span>
@@ -345,26 +349,22 @@ function AgendaForm({ initial, onSave, onCancel, setToast }) {
           {form.basisVerified && (
             <div style={{ display: "flex", gap: 8 }}>
               <div style={{ flex: 1 }}>
-                <label style={{ ...labelStyle, fontSize: 11 }}>확인일자</label>
-                <input type="date" style={inputStyle} value={form.basisVerifiedDate} onChange={e => set("basisVerifiedDate", e.target.value)} />
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.sub, marginBottom: 4 }}>확인일자</div>
+                <input type="date" style={inp} value={form.basisVerifiedDate} onChange={e => set("basisVerifiedDate", e.target.value)} />
               </div>
               <div style={{ flex: 1 }}>
-                <label style={{ ...labelStyle, fontSize: 11 }}>기준 버전</label>
-                <input style={inputStyle} value={form.basisVersion} onChange={e => set("basisVersion", e.target.value)} placeholder="예: 2025.01 개정" />
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.sub, marginBottom: 4 }}>기준 버전</div>
+                <input style={inp} value={form.basisVersion} onChange={e => set("basisVersion", e.target.value)} placeholder="예: 2025.01 개정" />
               </div>
             </div>
           )}
-          {!form.basisVerified && (
-            <div style={{ fontSize: 12, color: C.danger, marginTop: 4 }}>⚠ 미검증 시 안건 카드에 경고 배지가 표시됩니다.</div>
-          )}
+          {!form.basisVerified && <div style={{ fontSize: 12, color: C.danger, marginTop: 4 }}>⚠ 미검증 시 카드에 경고 배지가 표시됩니다.</div>}
         </div>
 
         {/* 첨부 체크리스트 */}
-        <div style={{ ...sectionStyle, background: "#eff6ff", border: `1px solid #bfdbfe`, borderRadius: 8, padding: 14 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: "#1e40af" }}>
-            📎 첨부 체크리스트
-          </div>
-          {[["agendaDoc","안건별 첨부"], ["basisDoc","근거자료"], ["contract","계약서"], ["report","보고서"]].map(([k, l]) => (
+        <div style={{ marginBottom: 18, background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, color: "#1e40af" }}>📎 첨부 체크리스트</div>
+          {[["agendaDoc","안건별 첨부"],["basisDoc","근거자료"],["contract","계약서"],["report","보고서"]].map(([k,l]) => (
             <label key={k} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 8 }}>
               <input type="checkbox" checked={form.checklist[k]} onChange={e => setCl(k, e.target.checked)} style={{ width: 16, height: 16, cursor: "pointer" }} />
               <span style={{ fontSize: 13 }}>{l}</span>
@@ -372,8 +372,7 @@ function AgendaForm({ initial, onSave, onCancel, setToast }) {
           ))}
         </div>
 
-        {/* 저장/취소 */}
-        <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+        <div style={{ display: "flex", gap: 10 }}>
           <Btn onClick={handleSave} color={C.primary}>저장</Btn>
           <Btn onClick={onCancel} color={C.muted} outline>취소</Btn>
         </div>
@@ -382,60 +381,303 @@ function AgendaForm({ initial, onSave, onCancel, setToast }) {
   );
 }
 
-function Field({ label, hint, hintColor, style, children }) {
+// ── 이사회 준비 탭 ────────────────────────────────────────────
+function BoardPrepTab() {
+  const [boardDate, setBoardDate] = useState(loadBoardDate);
+  const [view, setView] = useState("timeline"); // "timeline" | "calendar"
+  const [selectedIdx, setSelectedIdx] = useState(null);
+  const [editDate, setEditDate] = useState(false);
+  const [tempDate, setTempDate] = useState(boardDate);
+
+  const events = buildEvents(boardDate);
+
+  useEffect(() => {
+    if (boardDate) {
+      // 자동으로 가장 가까운 이벤트 선택
+      const todayMs = new Date(TODAY).getTime();
+      let closest = 0, minDiff = Infinity;
+      events.forEach((ev, i) => {
+        if (!ev.date) return;
+        const diff = Math.abs(new Date(ev.date).getTime() - todayMs);
+        if (diff < minDiff) { minDiff = diff; closest = i; }
+      });
+      setSelectedIdx(closest);
+    }
+  }, [boardDate]);
+
+  function confirmDate() {
+    setBoardDate(tempDate);
+    saveBoardDate(tempDate);
+    setEditDate(false);
+  }
+
+  const daysUntil = boardDate ? Math.round((new Date(boardDate) - new Date(TODAY)) / 86400000) : null;
+
   return (
-    <div style={style}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-        <label style={{ fontSize: 12, fontWeight: 700, color: "#475569" }}>{label}</label>
-        {hint && <span style={{ fontSize: 11, color: hintColor || "#94a3b8" }}>{hint}</span>}
+    <div>
+      {/* 이사회 날짜 설정 */}
+      <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16, marginBottom: 20, boxShadow: "0 1px 4px rgba(0,0,0,.05)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>📅 이사회 날짜</div>
+          {!editDate ? (
+            <>
+              {boardDate ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontSize: 16, fontWeight: 800, color: C.primary }}>{formatDate(boardDate)}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, padding: "3px 10px", borderRadius: 20,
+                    background: daysUntil === 0 ? "#fef2f2" : daysUntil < 0 ? "#f1f5f9" : "#eff6ff",
+                    color: daysUntil === 0 ? C.danger : daysUntil < 0 ? C.muted : C.primary }}>
+                    {daysUntil === 0 ? "오늘!" : daysUntil < 0 ? `${Math.abs(daysUntil)}일 전 개최` : `D-${daysUntil}`}
+                  </span>
+                </div>
+              ) : (
+                <span style={{ fontSize: 13, color: C.muted }}>날짜를 설정해주세요</span>
+              )}
+              <button onClick={() => { setTempDate(boardDate); setEditDate(true); }}
+                style={{ marginLeft: "auto", fontSize: 12, color: C.primary, background: "none", border: `1px solid ${C.primary}`, borderRadius: 6, padding: "4px 12px", cursor: "pointer" }}>
+                {boardDate ? "변경" : "설정"}
+              </button>
+            </>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <input type="date" value={tempDate} onChange={e => setTempDate(e.target.value)}
+                style={{ padding: "6px 10px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 13 }} />
+              <Btn onClick={confirmDate} color={C.primary}>확인</Btn>
+              <Btn onClick={() => setEditDate(false)} color={C.muted} outline>취소</Btn>
+            </div>
+          )}
+        </div>
       </div>
-      {children}
+
+      {!boardDate ? (
+        <div style={{ textAlign: "center", padding: "60px 20px", color: C.muted }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>📅</div>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>이사회 날짜를 먼저 설정해주세요</div>
+        </div>
+      ) : (
+        <>
+          {/* 뷰 토글 */}
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", marginBottom: 20 }}>
+            {["timeline","calendar"].map(v => (
+              <button key={v} onClick={() => setView(v)} style={{ padding: "6px 20px", borderRadius: 20, border: "none", fontSize: 13, fontWeight: 600, cursor: "pointer", background: view === v ? "#1e293b" : "#e2e8f0", color: view === v ? "#fff" : C.sub }}>
+                {v === "timeline" ? "타임라인" : "캘린더"}
+              </button>
+            ))}
+          </div>
+
+          {view === "timeline"
+            ? <TimelineView events={events} selectedIdx={selectedIdx} onSelect={setSelectedIdx} boardDate={boardDate} />
+            : <CalendarView events={events} selectedIdx={selectedIdx} onSelect={setSelectedIdx} boardDate={boardDate} />
+          }
+        </>
+      )}
     </div>
   );
 }
 
-// ── App ───────────────────────────────────────────────────────
-function App() {
-  const [agendas, setAgendas] = useState(loadData);
+// ── 타임라인 뷰 ──────────────────────────────────────────────
+function TimelineView({ events, selectedIdx, onSelect, boardDate }) {
+  return (
+    <div style={{ position: "relative" }}>
+      {/* 세로선 */}
+      <div style={{ position: "absolute", left: 63, top: 0, bottom: 0, width: 2, background: C.border, zIndex: 0 }} />
+
+      {events.map((ev, i) => {
+        const isOpen = selectedIdx === i;
+        const isDday = ev.tag === "D-DAY";
+        return (
+          <div key={i} onClick={() => onSelect(isOpen ? null : i)}
+            style={{ display: "flex", gap: 14, marginBottom: 10, position: "relative", cursor: "pointer", alignItems: "flex-start" }}>
+            {/* 날짜 라벨 */}
+            <div style={{ width: 52, textAlign: "right", paddingTop: 13, flexShrink: 0, fontSize: 11, color: C.muted, fontWeight: 600, lineHeight: 1.3 }}>
+              {ev.date ? formatDate(ev.date) : ""}
+              {ev.dateEnd ? <div style={{ fontSize: 10 }}>~ {formatDate(ev.dateEnd)}</div> : null}
+            </div>
+
+            {/* 도트 */}
+            <div style={{ flexShrink: 0, display: "flex", alignItems: "flex-start", paddingTop: 15, zIndex: 1 }}>
+              <div style={{ width: isDday ? 14 : 10, height: isDday ? 14 : 10, borderRadius: "50%", background: ev.color, border: `3px solid ${isOpen ? ev.color + "40" : C.bg}`, boxShadow: isDday ? `0 0 0 4px ${ev.color}30` : "none" }} />
+            </div>
+
+            {/* 카드 */}
+            <div style={{ flex: 1, background: C.card, border: `1.5px solid ${isOpen ? ev.color : C.border}`, borderRadius: 12, padding: isOpen ? "14px 16px" : "10px 16px", transition: "all .2s", boxShadow: isOpen ? `0 4px 16px ${ev.color}15` : "0 1px 3px rgba(0,0,0,.04)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 10, background: ev.color + "18", color: ev.color }}>{ev.tag}</span>
+                <span style={{ fontSize: 14, fontWeight: 700 }}>{ev.title}</span>
+              </div>
+              {isOpen && (
+                <div style={{ marginTop: 8 }}>
+                  {ev.tasks.map((t, ti) => (
+                    <div key={ti} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 5 }}>
+                      <span style={{ fontSize: 10, marginTop: 4, color: ev.color, flexShrink: 0 }}>●</span>
+                      <span style={{ fontSize: 13, color: C.sub, lineHeight: 1.5 }}>{t}</span>
+                    </div>
+                  ))}
+                  {ev.subtitle && (
+                    <>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, margin: "12px 0 6px", borderTop: `1px dashed ${C.border}`, paddingTop: 10 }}>{ev.subtitle}</div>
+                      {ev.afterTasks.map((t, ti) => (
+                        <div key={ti} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 5 }}>
+                          <span style={{ fontSize: 10, marginTop: 4, color: C.warning, flexShrink: 0 }}>●</span>
+                          <span style={{ fontSize: 13, color: C.sub, lineHeight: 1.5 }}>{t}</span>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── 캘린더 뷰 ────────────────────────────────────────────────
+function CalendarView({ events, selectedIdx, onSelect, boardDate }) {
+  // 이사회 날짜 기준 앞뒤 2달 범위로 캘린더 생성
+  const bdDate = new Date(boardDate);
+  const startMonth = new Date(bdDate.getFullYear(), bdDate.getMonth() - 1, 1);
+  const endMonth = new Date(bdDate.getFullYear(), bdDate.getMonth() + 1, 1);
+
+  // 날짜 → 이벤트 인덱스 맵
+  const evMap = {};
+  events.forEach((ev, i) => {
+    if (!ev.date) return;
+    evMap[ev.date] = i;
+    if (ev.dateEnd) {
+      const s = new Date(ev.date), e = new Date(ev.dateEnd);
+      for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) {
+        const k = d.toISOString().slice(0, 10);
+        if (!evMap[k]) evMap[k] = i;
+      }
+    }
+  });
+
+  const selectedEv = selectedIdx !== null ? events[selectedIdx] : null;
+
+  // 달력 렌더링
+  const months = [];
+  for (let m = new Date(startMonth); m <= endMonth; m.setMonth(m.getMonth() + 1)) {
+    months.push(new Date(m));
+  }
+
+  return (
+    <div>
+      {/* 선택된 이벤트 상세 */}
+      {selectedEv && (
+        <div style={{ background: C.card, border: `1.5px solid ${selectedEv.color}`, borderRadius: 12, padding: "14px 16px", marginBottom: 16, boxShadow: `0 4px 16px ${selectedEv.color}15` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+            <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 10, background: selectedEv.color + "18", color: selectedEv.color }}>{selectedEv.tag}</span>
+            <span style={{ fontSize: 14, fontWeight: 700 }}>{selectedEv.title}</span>
+            {selectedEv.date && <span style={{ fontSize: 11, color: C.muted, marginLeft: "auto" }}>{formatDate(selectedEv.date)}</span>}
+          </div>
+          {selectedEv.tasks.map((t, i) => (
+            <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 5 }}>
+              <span style={{ fontSize: 10, marginTop: 4, color: selectedEv.color, flexShrink: 0 }}>●</span>
+              <span style={{ fontSize: 13, color: C.sub, lineHeight: 1.5 }}>{t}</span>
+            </div>
+          ))}
+          {selectedEv.subtitle && (
+            <>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.sub, margin: "10px 0 6px", borderTop: `1px dashed ${C.border}`, paddingTop: 10 }}>{selectedEv.subtitle}</div>
+              {selectedEv.afterTasks.map((t, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 5 }}>
+                  <span style={{ fontSize: 10, marginTop: 4, color: C.warning, flexShrink: 0 }}>●</span>
+                  <span style={{ fontSize: 13, color: C.sub, lineHeight: 1.5 }}>{t}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 달력 그리드 */}
+      {months.map((month, mi) => {
+        const year = month.getFullYear(), mon = month.getMonth();
+        const dim = new Date(year, mon + 1, 0).getDate();
+        const firstDow = new Date(year, mon, 1).getDay();
+        const cells = Array(firstDow).fill(null);
+        for (let d = 1; d <= dim; d++) cells.push(d);
+        while (cells.length % 7) cells.push(null);
+        const weeks = [];
+        for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+        const dayNames = ["일","월","화","수","목","금","토"];
+
+        return (
+          <div key={mi} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 16 }}>
+            <div style={{ padding: "8px 12px 2px", fontSize: 13, fontWeight: 700, color: "#6366f1" }}>{year}년 {mon + 1}월</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: `1px solid ${C.border}` }}>
+              {dayNames.map((d, i) => (
+                <div key={i} style={{ textAlign: "center", padding: "6px 0", fontSize: 11, fontWeight: 700, color: i === 0 ? "#ef4444" : i === 6 ? "#3b82f6" : C.muted }}>{d}</div>
+              ))}
+            </div>
+            {weeks.map((week, wi) => (
+              <div key={wi} style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
+                {week.map((day, di) => {
+                  if (!day) return <div key={di} />;
+                  const ds = `${year}-${String(mon+1).padStart(2,"0")}-${String(day).padStart(2,"0")}`;
+                  const evIdx = evMap[ds];
+                  const hasEv = evIdx !== undefined;
+                  const isSel = hasEv && selectedIdx === evIdx;
+                  const isToday = ds === TODAY;
+                  const isBoardDay = ds === boardDate;
+                  const dotColor = hasEv ? events[evIdx].color : null;
+
+                  return (
+                    <div key={di} onClick={() => hasEv && onSelect(isSel ? null : evIdx)}
+                      style={{ padding: "6px 4px", textAlign: "center", borderRadius: 8, margin: 2, cursor: hasEv ? "pointer" : "default", background: isBoardDay ? "#fef2f2" : isSel ? dotColor + "14" : isToday ? "#fef3c7" : "transparent", transition: "background .15s" }}>
+                      <div style={{ fontSize: 13, fontWeight: hasEv || isToday || isBoardDay ? 700 : 400, color: isBoardDay ? C.danger : di === 0 ? "#ef4444" : di === 6 ? "#3b82f6" : hasEv ? C.text : C.muted }}>
+                        {day}
+                      </div>
+                      {dotColor && <div style={{ width: 6, height: 6, borderRadius: "50%", background: dotColor, margin: "2px auto 0" }} />}
+                      {isBoardDay && <div style={{ fontSize: 8, color: C.danger, fontWeight: 700, marginTop: 1 }}>이사회</div>}
+                      {isToday && !isBoardDay && <div style={{ fontSize: 8, color: "#dc2626", fontWeight: 700, marginTop: 1 }}>TODAY</div>}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+
+      {/* 범례 */}
+      <div style={{ display: "flex", gap: 16, justifyContent: "center", flexWrap: "wrap", marginTop: 8 }}>
+        {[["#6366f1","준비 단계"],["#8b5cf6","리마인드"],["#f59e0b","통지/품의"],["#ef4444","직전/당일"]].map(([color, label]) => (
+          <div key={label} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: C.muted }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />
+            {label}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── 부의안건 탭 ───────────────────────────────────────────────
+function AgendaTab({ setToast }) {
+  const [agendas, setAgendas] = useState(loadAgendas);
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("전체");
-  const [toast, setToast] = useState("");
 
-  useEffect(() => { saveData(agendas); }, [agendas]);
+  useEffect(() => { saveAgendas(agendas); }, [agendas]);
 
   function saveAgenda(form) {
     setAgendas(prev => {
       const idx = prev.findIndex(a => a.id === form.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = form;
-        return next;
-      }
+      if (idx >= 0) { const next = [...prev]; next[idx] = form; return next; }
       return [form, ...prev];
     });
-    setShowForm(false);
-    setEditItem(null);
+    setShowForm(false); setEditItem(null);
     setToast("저장되었습니다.");
-    if (!form.basisVerified) {
-      setTimeout(() => setToast("⚠ 근거조항 최신성이 미검증 상태입니다."), 3200);
-    }
+    if (!form.basisVerified) setTimeout(() => setToast("⚠ 근거조항 최신성이 미검증 상태입니다."), 3200);
   }
-
-  function deleteAgenda(id) {
-    setAgendas(prev => prev.filter(a => a.id !== id));
-    setToast("삭제되었습니다.");
-  }
-
-  function changeStatus(id, status) {
-    setAgendas(prev => prev.map(a => a.id === id ? { ...a, status } : a));
-  }
-
-  function openEdit(item) {
-    setEditItem(item);
-    setShowForm(true);
-  }
+  function deleteAgenda(id) { setAgendas(prev => prev.filter(a => a.id !== id)); setToast("삭제되었습니다."); }
+  function changeStatus(id, status) { setAgendas(prev => prev.map(a => a.id === id ? { ...a, status } : a)); }
 
   const filtered = agendas.filter(a => {
     const okStatus = filterStatus === "전체" || a.status === filterStatus;
@@ -447,98 +689,220 @@ function App() {
   const doneCount = agendas.filter(a => a.status === "완료").length;
 
   return (
+    <>
+      {/* 통계 */}
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        {[{label:"전체",count:agendas.length,color:C.primary},{label:"미검증",count:unverifiedCount,color:C.danger},{label:"완료",count:doneCount,color:C.success}].map(({ label, count, color }) => (
+          <div key={label} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 20px", flex: "1 1 100px", textAlign: "center", boxShadow: "0 1px 4px rgba(0,0,0,.04)" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, color }}>{count}</div>
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* 미검증 경고 */}
+      {unverifiedCount > 0 && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 16px", marginBottom: 16, fontSize: 13, color: C.danger, fontWeight: 600 }}>
+          🔴 근거조항 미검증 안건 {unverifiedCount}건 — 최신 상법/사규 기준 확인 필요
+        </div>
+      )}
+
+      {/* 검색/필터 */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="안건명, 부서, 근거조항 검색..."
+          style={{ flex: "1 1 200px", padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 7, fontSize: 13, outline: "none" }} />
+        <div style={{ display: "flex", gap: 6 }}>
+          {["전체","초안","검토중","완료"].map(s => (
+            <button key={s} onClick={() => setFilterStatus(s)} style={{ padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", border: `1.5px solid ${filterStatus === s ? C.primary : C.border}`, background: filterStatus === s ? C.primary : "transparent", color: filterStatus === s ? "#fff" : C.muted }}>
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 안건 목록 */}
+      {filtered.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "60px 20px", color: C.muted }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>📭</div>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>등록된 안건이 없습니다</div>
+          <div style={{ fontSize: 13, marginTop: 6 }}>상단의 <b>+ 안건 등록</b> 버튼으로 추가해보세요</div>
+        </div>
+      ) : filtered.map(item => (
+        <AgendaCard key={item.id} item={item} onEdit={item => { setEditItem(item); setShowForm(true); }} onDelete={deleteAgenda} onStatusChange={changeStatus} />
+      ))}
+
+      {showForm && (
+        <AgendaForm initial={editItem} onSave={saveAgenda} onCancel={() => { setShowForm(false); setEditItem(null); }} setToast={setToast} />
+      )}
+    </>
+  );
+}
+
+// ── App ───────────────────────────────────────────────────────
+function App() {
+  const [tab, setTab] = useState("agenda");
+  const [toast, setToast] = useState("");
+  const [showAddBtn, setShowAddBtn] = useState(false);
+
+  useEffect(() => { setShowAddBtn(tab === "agenda"); }, [tab]);
+
+  function openAddForm() {
+    // AgendaTab 내부로 이벤트 전달 대신 간단히 tab 강제 트리거
+    setTab("__reset__");
+    setTimeout(() => setTab("agenda_add"), 0);
+  }
+
+  return (
     <div style={{ minHeight: "100vh", background: C.bg }}>
       {/* 헤더 */}
       <div style={{ background: C.primary, color: "#fff", padding: "0 24px" }}>
         <div style={{ maxWidth: 860, margin: "0 auto", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: "-0.3px" }}>📋 부의안건 관리</div>
-          <button onClick={() => { setEditItem(null); setShowForm(true); }} style={{
-            background: "#fff", color: C.primary, border: "none", borderRadius: 7,
-            padding: "7px 16px", fontWeight: 700, fontSize: 13, cursor: "pointer",
-          }}>+ 안건 등록</button>
+          <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: "-0.3px" }}>🏛 이사회 관리 시스템</div>
+          {tab === "agenda" && (
+            <button id="add-agenda-btn" style={{ background: "#fff", color: C.primary, border: "none", borderRadius: 7, padding: "7px 16px", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+              + 안건 등록
+            </button>
+          )}
+        </div>
+        {/* 탭 */}
+        <div style={{ maxWidth: 860, margin: "0 auto", display: "flex", gap: 0 }}>
+          {[["agenda","📋 부의안건"],["prep","📅 이사회 준비"]].map(([key, label]) => (
+            <button key={key} onClick={() => setTab(key)} style={{ padding: "12px 20px", border: "none", background: "transparent", color: tab === key ? "#fff" : "rgba(255,255,255,.6)", fontWeight: tab === key ? 700 : 400, fontSize: 14, cursor: "pointer", borderBottom: tab === key ? "2px solid #fff" : "2px solid transparent", transition: "all .2s" }}>
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
       <div style={{ maxWidth: 860, margin: "0 auto", padding: "20px 16px" }}>
-
-        {/* 통계 바 */}
-        <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-          {[
-            { label: "전체", count: agendas.length, color: C.primary },
-            { label: "미검증", count: unverifiedCount, color: C.danger },
-            { label: "완료", count: doneCount, color: C.success },
-          ].map(({ label, count, color }) => (
-            <div key={label} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 20px", flex: "1 1 100px", textAlign: "center", boxShadow: "0 1px 4px rgba(0,0,0,.04)" }}>
-              <div style={{ fontSize: 22, fontWeight: 800, color }}>{count}</div>
-              <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{label}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* 미검증 경고 배너 */}
-        {unverifiedCount > 0 && (
-          <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.danger, fontWeight: 600 }}>
-            🔴 근거조항 미검증 안건이 {unverifiedCount}건 있습니다. 최신 상법/사규 기준으로 확인해주세요.
-          </div>
-        )}
-
-        {/* 검색/필터 */}
-        <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="안건명, 부서, 근거조항 검색..."
-            style={{ flex: "1 1 200px", padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 7, fontSize: 13, outline: "none" }}
-          />
-          <div style={{ display: "flex", gap: 6 }}>
-            {["전체", "초안", "검토중", "완료"].map(s => (
-              <button key={s} onClick={() => setFilterStatus(s)} style={{
-                padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer",
-                border: `1.5px solid ${filterStatus === s ? C.primary : C.border}`,
-                background: filterStatus === s ? C.primary : "transparent",
-                color: filterStatus === s ? "#fff" : C.muted,
-              }}>{s}</button>
-            ))}
-          </div>
-        </div>
-
-        {/* 안건 목록 */}
-        {filtered.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "60px 20px", color: C.muted }}>
-            <div style={{ fontSize: 40, marginBottom: 12 }}>📭</div>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>등록된 안건이 없습니다</div>
-            <div style={{ fontSize: 13, marginTop: 6 }}>상단의 <b>+ 안건 등록</b> 버튼으로 추가해보세요</div>
-          </div>
-        ) : (
-          filtered.map(item => (
-            <AgendaCard
-              key={item.id}
-              item={item}
-              onEdit={openEdit}
-              onDelete={deleteAgenda}
-              onStatusChange={changeStatus}
-            />
-          ))
-        )}
+        {tab === "agenda"
+          ? <AgendaTab setToast={setToast} />
+          : <BoardPrepTab />
+        }
       </div>
 
-      {/* 폼 패널 */}
-      {showForm && (
-        <AgendaForm
-          initial={editItem}
-          onSave={saveAgenda}
-          onCancel={() => { setShowForm(false); setEditItem(null); }}
-          setToast={setToast}
-        />
-      )}
-
-      {/* 토스트 */}
       {toast && <Toast msg={toast} onClose={() => setToast("")} />}
     </div>
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+// + 안건 등록 버튼을 App 외부 버튼과 연결 (간단 DOM 이벤트)
+// 대신 AgendaTab 내부에서 자체적으로 열도록 리팩토링
+function AgendaTabWrapper({ setToast }) {
+  const [showForm, setShowForm] = useState(false);
+  const [editItem, setEditItem] = useState(null);
+  const [agendas, setAgendas] = useState(loadAgendas);
+  const [search, setSearch] = useState("");
+  const [filterStatus, setFilterStatus] = useState("전체");
+
+  // 헤더 버튼 클릭 이벤트 수신
+  useEffect(() => {
+    const btn = document.getElementById("add-agenda-btn");
+    if (!btn) return;
+    const handler = () => { setEditItem(null); setShowForm(true); };
+    btn.addEventListener("click", handler);
+    return () => btn.removeEventListener("click", handler);
+  });
+
+  useEffect(() => { saveAgendas(agendas); }, [agendas]);
+
+  function saveAgenda(form) {
+    setAgendas(prev => {
+      const idx = prev.findIndex(a => a.id === form.id);
+      if (idx >= 0) { const next = [...prev]; next[idx] = form; return next; }
+      return [form, ...prev];
+    });
+    setShowForm(false); setEditItem(null);
+    setToast("저장되었습니다.");
+    if (!form.basisVerified) setTimeout(() => setToast("⚠ 근거조항 최신성이 미검증 상태입니다."), 3200);
+  }
+  function deleteAgenda(id) { setAgendas(prev => prev.filter(a => a.id !== id)); setToast("삭제되었습니다."); }
+  function changeStatus(id, status) { setAgendas(prev => prev.map(a => a.id === id ? { ...a, status } : a)); }
+
+  const filtered = agendas.filter(a => {
+    const okStatus = filterStatus === "전체" || a.status === filterStatus;
+    const okSearch = !search || a.title.includes(search) || a.department.includes(search) || a.basis.includes(search);
+    return okStatus && okSearch;
+  });
+
+  const unverifiedCount = agendas.filter(a => !a.basisVerified && a.status !== "완료").length;
+  const doneCount = agendas.filter(a => a.status === "완료").length;
+
+  return (
+    <>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        {[{label:"전체",count:agendas.length,color:C.primary},{label:"미검증",count:unverifiedCount,color:C.danger},{label:"완료",count:doneCount,color:C.success}].map(({ label, count, color }) => (
+          <div key={label} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 20px", flex: "1 1 100px", textAlign: "center", boxShadow: "0 1px 4px rgba(0,0,0,.04)" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, color }}>{count}</div>
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{label}</div>
+          </div>
+        ))}
+      </div>
+      {unverifiedCount > 0 && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 16px", marginBottom: 16, fontSize: 13, color: C.danger, fontWeight: 600 }}>
+          🔴 근거조항 미검증 안건 {unverifiedCount}건 — 최신 상법/사규 기준 확인 필요
+        </div>
+      )}
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="안건명, 부서, 근거조항 검색..."
+          style={{ flex: "1 1 200px", padding: "8px 12px", border: `1px solid ${C.border}`, borderRadius: 7, fontSize: 13, outline: "none" }} />
+        <div style={{ display: "flex", gap: 6 }}>
+          {["전체","초안","검토중","완료"].map(s => (
+            <button key={s} onClick={() => setFilterStatus(s)} style={{ padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: "pointer", border: `1.5px solid ${filterStatus === s ? C.primary : C.border}`, background: filterStatus === s ? C.primary : "transparent", color: filterStatus === s ? "#fff" : C.muted }}>
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+      {filtered.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "60px 20px", color: C.muted }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>📭</div>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>등록된 안건이 없습니다</div>
+          <div style={{ fontSize: 13, marginTop: 6 }}>상단의 <b>+ 안건 등록</b> 버튼으로 추가해보세요</div>
+        </div>
+      ) : filtered.map(item => (
+        <AgendaCard key={item.id} item={item} onEdit={item => { setEditItem(item); setShowForm(true); }} onDelete={deleteAgenda} onStatusChange={changeStatus} />
+      ))}
+      {showForm && (
+        <AgendaForm initial={editItem} onSave={saveAgenda} onCancel={() => { setShowForm(false); setEditItem(null); }} setToast={setToast} />
+      )}
+    </>
+  );
+}
+
+// ── App (최종) ────────────────────────────────────────────────
+function AppFinal() {
+  const [tab, setTab] = useState("agenda");
+  const [toast, setToast] = useState("");
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg }}>
+      <div style={{ background: C.primary, color: "#fff", padding: "0 24px" }}>
+        <div style={{ maxWidth: 860, margin: "0 auto", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: "-0.3px" }}>🏛 이사회 관리 시스템</div>
+          {tab === "agenda" && (
+            <button id="add-agenda-btn" style={{ background: "#fff", color: C.primary, border: "none", borderRadius: 7, padding: "7px 16px", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+              + 안건 등록
+            </button>
+          )}
+        </div>
+        <div style={{ maxWidth: 860, margin: "0 auto", display: "flex" }}>
+          {[["agenda","📋 부의안건"],["prep","📅 이사회 준비"]].map(([key, label]) => (
+            <button key={key} onClick={() => setTab(key)} style={{ padding: "12px 20px", border: "none", background: "transparent", color: tab === key ? "#fff" : "rgba(255,255,255,.6)", fontWeight: tab === key ? 700 : 400, fontSize: 14, cursor: "pointer", borderBottom: tab === key ? "2px solid #fff" : "2px solid transparent", transition: "all .2s" }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div style={{ maxWidth: 860, margin: "0 auto", padding: "20px 16px" }}>
+        {tab === "agenda" ? <AgendaTabWrapper setToast={setToast} /> : <BoardPrepTab />}
+      </div>
+      {toast && <Toast msg={toast} onClose={() => setToast("")} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<AppFinal />);
 </script>
 </body>
 </html>
